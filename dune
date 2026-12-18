@@ -1,0 +1,3 @@
+; Keep dune out of directories that hold no OCaml: generated Verilog, docs,
+; LibreLane runs, the tt-support-tools checkout and Python virtualenvs.
+(dirs :standard \ src docs runs tt tt_submission .venv node_modules)

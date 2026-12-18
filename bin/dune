@@ -1,0 +1,4 @@
+; `make verilog` runs this to render the design to src/<top_module>.v.
+(executable
+ (name generate)
+ (libraries EXPEM core))

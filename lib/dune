@@ -1,0 +1,19 @@
+; Every .ml under lib/ belongs to this library. Sub-directories become
+; namespaces: lib/tt/pins.ml is EXPEM.Tt.Pins, lib/uart/tx.ml would be
+; EXPEM.Uart.Tx. Add new directories freely.
+(include_subdirs qualified)
+
+(library
+ (name EXPEM)
+ (public_name EXPEM)
+ (libraries core hardcaml hardcaml_waveterm)
+ (preprocess
+  (pps ppx_jane ppx_hardcaml)))
+
+(rule
+ (target project_info.ml)
+ (deps %{project_root}/info.yaml)
+ (action
+  (with-stdout-to
+   %{target}
+   (run %{exe:../tools/gen_project_info.exe} %{deps}))))

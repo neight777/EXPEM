@@ -1,0 +1,29 @@
+.DS_Store
+.idea
+*.vcd
+*.fst
+*.fst.hier
+
+# OCaml / dune
+_build/
+_opam/
+*.install
+
+# Python
+.venv/
+__pycache__/
+
+# Tiny Tapeout flow outputs (src/<top_module>.v IS committed: CI checks it is current)
+.ttsetup
+runs
+tt
+tt_submission
+gds_render.png
+src/user_config.json
+src/config_merged.json
+
+# Simulation
+test/sim_build
+test/__pycache__/
+test/results.xml
+test/gate_level_netlist.v

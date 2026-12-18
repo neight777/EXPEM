@@ -1,0 +1,43 @@
+name: 'Generate Verilog from Hardcaml'
+description: >-
+  Installs OCaml and the opam dependencies declared in dune-project, then renders the
+  Hardcaml design to src/<top_module>.v (and updates info.yaml source_files).
+  Run it after actions/checkout and before any Tiny Tapeout action that reads src/.
+
+inputs:
+  ocaml-compiler:
+    description: 'OCaml compiler version'
+    default: '5.3'
+    required: false
+  check:
+    description: 'Fail if the committed Verilog in src/ or info.yaml differs from a fresh generation'
+    default: 'false'
+    required: false
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up OCaml
+      uses: ocaml/setup-ocaml@v3
+      with:
+        ocaml-compiler: ${{ inputs.ocaml-compiler }}
+        dune-cache: true
+
+    - name: Install opam dependencies
+      shell: bash
+      run: opam install . --deps-only --with-test -y
+
+    - name: Generate Verilog
+      shell: bash
+      run: opam exec -- make verilog
+
+    - name: Check committed Verilog is up to date
+      if: ${{ inputs.check == 'true' }}
+      shell: bash
+      run: |
+        if [ -n "$(git status --porcelain -- src info.yaml)" ]; then
+          git status --short -- src info.yaml
+          git --no-pager diff -- src info.yaml
+          echo "::error::src/ or info.yaml is out of date with the Hardcaml design. Run 'make verilog' and commit the result."
+          exit 1
+        fi

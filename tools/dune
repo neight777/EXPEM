@@ -1,0 +1,4 @@
+; Build-time helper: turns info.yaml into lib/project_info.ml so the OCaml
+; design and the Tiny Tapeout flow always agree on the top module name.
+(executable
+ (name gen_project_info))

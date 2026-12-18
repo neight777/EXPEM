@@ -1,0 +1,8 @@
+; OCaml (Cyclesim) tests: fast, run with `make test-hardcaml` or `dune test`.
+; Add more test_*.ml files here; expectations update with `dune promote`.
+(library
+ (name expem_hardcaml_tests)
+ (libraries EXPEM core hardcaml hardcaml_waveterm)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane ppx_hardcaml)))

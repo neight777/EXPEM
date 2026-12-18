@@ -1,0 +1,3 @@
+; test/ is the cocotb testbench directory Tiny Tapeout expects (Makefile, tb.v,
+; test.py). Only test/hardcaml holds OCaml; skip the simulator build outputs.
+(dirs hardcaml)
