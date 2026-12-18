@@ -198,6 +198,9 @@ gds: git-check user-config ## Generate Verilog and harden it to GDS with LibreLa
 	$(call TT_FLOW,--harden)
 	$(TT_TOOL) --print-warnings $(TT_ARGS)
 	$(TT_TOOL) --print-stats $(TT_ARGS)
+	@echo
+	@echo "GDS done: runs/wokwi/final/gds/$(TOP).gds (logs in runs/wokwi/)"
+	@echo "Next: make submission gl-test precheck   (then 'make png' or 'make klayout' to look at it)"
 
 .PHONY: stats
 stats: $(TT_VENV)/.installed ## Print routing, cell usage and warnings for the last GDS run
