@@ -1,6 +1,8 @@
 ; Every .ml under lib/ belongs to this library. Sub-directories become
-; namespaces: lib/tt/pins.ml is EXPEM.Tt.Pins, lib/uart/tx.ml would be
-; EXPEM.Uart.Tx. Add new directories freely.
+; namespaces: lib/tt/pins.ml is EXPEM.Tt.Pins, lib/iounit/full/crc.ml is
+; EXPEM.Iounit.Full.Crc. Do not add a file named like its folder (for example
+; lib/barrel/barrel.ml): it would become the whole folder's interface and hide
+; the other files. Each folder's top.ml wires that folder's blocks together.
 (include_subdirs qualified)
 
 (library

@@ -1,0 +1,4 @@
+; dune exec asm/bin/expem_asm.exe -- <args>
+(executable
+ (name expem_asm)
+ (libraries expem_asm core))

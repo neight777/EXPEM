@@ -1,5 +1,9 @@
 ; OCaml (Cyclesim) tests: fast, run with `make test-hardcaml` or `dune test`.
-; Add more test_*.ml files here; expectations update with `dune promote`.
+; Expectations update with `dune promote`. Tests for each block go in the
+; sub-folder with the same name as its lib/ folder (isa/, barrel/, ...).
+; Sub-folders are not namespaces here, so keep test file names unique.
+(include_subdirs unqualified)
+
 (library
  (name expem_hardcaml_tests)
  (libraries EXPEM core hardcaml hardcaml_waveterm)

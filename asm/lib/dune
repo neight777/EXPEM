@@ -1,0 +1,8 @@
+; The assembler/compiler (board sections 10, 17, 18). It shares the ISA
+; (EXPEM.Isa) and the register map (EXPEM.Config) with the RTL, so both
+; always agree. Plain OCaml: it needs no Hardcaml signals itself.
+(library
+ (name expem_asm)
+ (libraries EXPEM core)
+ (preprocess
+  (pps ppx_jane)))

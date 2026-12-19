@@ -110,6 +110,34 @@ module Make (Config : Config) = struct
   let create ~instance (i : _ I.t) : _ O.t =
     if Tt.Target.is_simulation () then model i else macro ~instance i
   ;;
+
+  (** A do-nothing SRAM that keeps the macro in the design while you have no real use
+      for it (src/config.json places and powers instance [instance], and LibreLane fails
+      if it is missing).
+
+      After reset it writes 0 to word 0 once, then reads word 0 on every cycle, so its
+      output is always defined (IHP's simulation model returns X for unwritten words).
+      The result is a 1-bit signal that is always 0. Connect it to an output bit that is
+      never driven, e.g. a [uio_out] bit whose [uio_oe] bit is 0: Hardcaml only emits
+      logic that reaches an output, so an unconnected SRAM would vanish from the Verilog. *)
+  let placeholder ~instance (spec : Reg_spec.t) =
+    let clock = Reg_spec.clock spec in
+    let enabled = reg spec vdd (* 0 in reset, 1 from the first edge after *) in
+    let written = reg spec enabled (* one cycle later: the write has happened *) in
+    let o =
+      create
+        ~instance
+        { clock
+        ; men = enabled
+        ; wen = enabled &: ~:written
+        ; ren = written
+        ; addr = zero addr_bits
+        ; din = zero Config.width
+        ; bm = ones Config.width
+        }
+    in
+    reduce ~f:( |: ) (bits_lsb o.dout) &: written
+  ;;
 end
 
 module Sram_256x16 = Make (struct

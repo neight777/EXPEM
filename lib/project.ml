@@ -1,58 +1,75 @@
 (** The Tiny Tapeout design: everything between the TT pins.
 
     [make verilog] renders this, and every sub-module it instantiates, to
-    src/<top_module>.v. Put reusable blocks in their own files under lib/ and
-    instantiate them here (README.md, "Growing the design").
+    src/<top_module>.v. This is the chip's top level: each block below has its
+    own folder under lib/ with a top.ml that wires the folder together, and
+    this function instantiates those tops (docs/project_layout.md has the map).
 
-    Current design: a minimal interface to the IHP 256x16 SRAM macro, ported from
-    TinyTapeout/ttihp-cmos5l-sram-example. One command per clock cycle, sampled on the
-    rising edge of clk:
-    - [ui_in[7:6] = 00]: read: the SRAM reads the word at the address register;
-    - [01]: address register <= [uio_in];
-    - [10]: write the low byte of the addressed word with [uio_in];
-    - [11]: write the high byte;
-    - [ui_in[0]] selects the byte on [uo_out] (0: low, 1: high).
+    {2 Where the blocks of the plan go (board section 1)}
 
-    Inputs are registered, so a command reaches the SRAM one edge after it is sampled.
-    [uo_out] shows the last word the SRAM read; writes do not change it. After a set
-    address command, the word is on [uo_out] after the third rising edge, counting the
-    one that samples the command. *)
+    - [Hostlink.Top]: SPI host link on ui_in[0..] (roadmap step 2).
+    - [Config.Registers]: written by the host link, read by every block (step 3).
+    - [Barrel.Top]: the 8-thread core and its instruction SRAM (steps 4-5).
+    - [Crossbar.Top]: owns uo_out / uio_out / uio_oe (step 6).
+    - [Iounit.Top], one per unit, full or lite from [Params] (steps 7-11).
+    - [Dmem.Top]: the data SRAM shared by data memory and FIFOs (step 9).
+
+    The plan uses 2 SRAM macros (instruction and data). src/config.json places
+    1 (instance "sram"); the second needs its own entry under MACROS and
+    PDN_MACRO_CONNECTIONS, with an instance name that matches the Hardcaml one.
+
+    {2 The pins}
+
+    Inputs, in [i : Signal.t Tt.Pins.I.t]:
+    - [i.clk]: the clock (60 MHz target; see CLOCK_PERIOD in src/config.json).
+    - [i.rst_n]: reset, active LOW. Flip-flops do not power up at 0 on silicon, so
+      everything that needs a known value must be cleared by reset.
+    - [i.ena]: high whenever the design is selected and powered; usually ignored.
+    - [i.ui_in]: 8 dedicated inputs.
+    - [i.uio_in]: what is on the 8 bidirectional pins (for bits you are not driving).
+
+    Outputs, the record you return:
+    - [uo_out]: 8 dedicated outputs.
+    - [uio_out]: values to drive on the bidirectional pins...
+    - [uio_oe]: ...for each bit set to 1 here. A 0 bit makes that pin an input,
+      read through [i.uio_in]. Bits of [uio_oe] can change at run time
+      (e.g. an I2C SDA line switching between driving and listening).
+
+    Working with buses: [s.:(3)] is bit 3, [s.:[7, 4]] is bits 7 down to 4,
+    [a @: b] concatenates (a in the high bits), [of_int ~width:8 0x0F] is a constant.
+
+    {2 This example}
+
+    A placeholder that exercises every pin; replace it with your design.
+    - [uo_out] = [ui_in], or [ui_in] inverted while [uio[4]] is high
+      (two-cycle latency from the input synchronisers).
+    - [uio[3:0]] are outputs: a free-running 4-bit counter, cleared by reset.
+    - [uio[7:4]] are inputs; only [uio[4]] is used.
+    - A placeholder IHP SRAM (instance "sram", see src/config.json) is kept in the
+      design; it does nothing visible. Replace it when you use the SRAM for real. *)
 
 open! Core
 open Hardcaml
 open Signal
-module Sram = Ihp.Sram.Sram_256x16
-
-(* Must match MACROS and PDN_MACRO_CONNECTIONS in src/config.json. *)
-let sram_instance = "sram"
 
 let create (_scope : Scope.t) (i : _ Tt.Pins.I.t) : _ Tt.Pins.O.t =
-  let spec = Reg_spec.create ~clock:i.clk () in
-  (* Register the inputs, so that every SRAM input comes from a flip-flop. *)
-  let men_q = reg spec i.rst_n in
-  let cmd_q = reg spec (mux2 i.rst_n i.ui_in.:[7, 6] (zero 2)) in
-  let data_q = reg spec i.uio_in in
-  let addr =
-    reg
-      (Reg_spec.override spec ~clear:~:(i.rst_n))
-      ~enable:(cmd_q ==:. 0b01)
-      data_q
-  in
-  let write = cmd_q.:(1) in
-  let sram =
-    Sram.create
-      ~instance:sram_instance
-      { clock = i.clk
-      ; men = men_q
-      ; wen = write
-      ; ren = ~:write
-      ; addr
-      ; din = data_q @: data_q
-      ; bm = mux2 cmd_q.:(0) (of_int ~width:16 0xFF00) (of_int ~width:16 0x00FF)
-      }
-  in
-  { uo_out = mux2 i.ui_in.:(0) sram.dout.:[15, 8] sram.dout.:[7, 0]
-  ; uio_out = zero 8
-  ; uio_oe = zero 8
+  (* One register spec for the whole design: clocked by clk, synchronously cleared
+     while rst_n is low. *)
+  let spec = Reg_spec.create ~clock:i.clk ~clear:~:(i.rst_n) () in
+  (* External inputs: synchronise before use. *)
+  let ui = Tt.Io.synchronize spec i.ui_in in
+  let uio_in = Tt.Io.synchronize spec i.uio_in in
+  let invert = uio_in.:(4) in
+  (* Dedicated outputs, registered so they change cleanly on a clock edge. *)
+  let uo_out = reg spec (mux2 invert ~:ui ui) in
+  (* Bidirectional pins: uio[3:0] driven by a counter, uio[7:4] left as inputs. *)
+  let counter = reg_fb spec ~width:4 ~f:(fun c -> c +:. 1) in
+  (* Placeholder SRAM: keeps the macro that src/config.json places (instance "sram")
+     in the design. Its always-0 result goes to uio_out[7], which is never driven
+     because uio_oe[7] = 0, so it changes nothing on the pins. *)
+  let sram_keepalive = Ihp.Sram.Sram_256x16.placeholder ~instance:"sram" spec in
+  { uo_out
+  ; uio_out = sram_keepalive @: zero 3 @: counter
+  ; uio_oe = Tt.Io.oe_of_bits [ 0; 1; 2; 3 ]
   }
 ;;

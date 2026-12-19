@@ -1,0 +1,7 @@
+; Assembler tests: `dune test` runs them with the Hardcaml tests.
+(library
+ (name expem_asm_tests)
+ (libraries expem_asm EXPEM core)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

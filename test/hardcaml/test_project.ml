@@ -1,7 +1,6 @@
 (* Cyclesim tests for the full TT design. They run in milliseconds, so test behaviour
    here first and keep the cocotb tests (test/*.py) for the pin-level contract.
 
-   In Cyclesim the SRAM is the Hardcaml model from Ihp.Sram (see Tt.Target).
    Add test_<thing>.ml files next to this one; `dune test` runs them and
    `dune promote` accepts new expected output. *)
 
@@ -10,107 +9,51 @@ open Hardcaml
 open EXPEM
 module Sim = Tt.Sim
 
-let cmd_read = 0b00
-let cmd_addr = 0b01
-let cmd_write_lo = 0b10
-let cmd_write_hi = 0b11
-
 let start () =
   let sim = Sim.create Project.create in
-  Sim.reset sim ~cycles:10;
-  Sim.cycle sim;
+  Sim.reset sim;
   sim
 ;;
 
-(* One command per cycle. Cyclesim shows outputs after the edge, so no extra wait
-   is needed (unlike cocotb). *)
-let command ?(byte_sel = 0) sim cmd value =
-  Sim.set_ui sim ((cmd lsl 6) lor byte_sel);
-  Sim.set_uio sim value;
-  Sim.cycle sim
-;;
-
-let write_word sim addr word =
-  command sim cmd_addr addr;
-  command sim cmd_write_lo (word land 0xFF);
-  command sim cmd_write_hi (word lsr 8)
-;;
-
-let read_word sim addr =
-  command sim cmd_addr addr;
-  command sim cmd_read 0;
-  command sim cmd_read 0;
-  let lo = Sim.uo_out sim in
-  command sim cmd_read 0 ~byte_sel:1;
-  let hi = Sim.uo_out sim in
-  (hi lsl 8) lor lo
-;;
-
-let%expect_test "every address holds its own word" =
+let%expect_test "ui_in reaches uo_out three cycles later" =
   let sim = start () in
-  let words = List.init 256 ~f:(fun a -> (a * 40503) land 0xFFFF) in
-  List.iteri words ~f:(write_word sim);
-  let bad =
-    List.filter_mapi words ~f:(fun addr word ->
-      let got = read_word sim addr in
-      if got = word then None else Some (addr, got, word))
-  in
-  print_s [%message (bad : (int * int * int) list)];
-  [%expect {| (bad ()) |}]
+  Sim.set_ui sim 0xA5;
+  let seen = ref [] in
+  for _ = 1 to 4 do
+    Sim.cycle sim;
+    seen := Sim.uo_out sim :: !seen
+  done;
+  let seen = List.rev !seen in
+  print_s [%message (seen : int list)];
+  [%expect {| (seen (0 0 165 165)) |}]
 ;;
 
-let%expect_test "byte writes" =
+let%expect_test "uio[4] high inverts the output" =
   let sim = start () in
-  write_word sim 0x55 0xABCD;
-  command sim cmd_addr 0x55;
-  command sim cmd_write_hi 0x12;
-  let after_hi = read_word sim 0x55 in
-  command sim cmd_addr 0x55;
-  command sim cmd_write_lo 0x34;
-  let after_lo = read_word sim 0x55 in
-  printf "%04x %04x\n" after_hi after_lo;
-  [%expect {| 12cd 1234 |}]
+  Sim.set_ui sim 0xA5;
+  Sim.set_uio sim 0b0001_0000;
+  Sim.cycle sim ~n:3;
+  printf "%02x\n" (Sim.uo_out sim);
+  [%expect {| 5a |}]
 ;;
 
-let%expect_test "output holds during writes" =
+let%expect_test "uio[3:0] drive a counter, uio[7:4] are inputs" =
   let sim = start () in
-  write_word sim 0x55 0x1234;
-  let first = read_word sim 0x55 in
-  write_word sim 0xAA 0x5678;
-  command sim cmd_read 0;
-  let held = Sim.uo_out sim in
-  let second = read_word sim 0xAA in
-  printf "%04x %02x %04x\n" first held second;
-  [%expect {| 1234 34 5678 |}]
+  let counts = ref [] in
+  for _ = 1 to 18 do
+    Sim.cycle sim;
+    counts := Sim.uio_out sim :: !counts
+  done;
+  print_s [%message "" ~uio_oe:(Sim.uio_oe sim : int) ~uio_out:(List.rev !counts : int list)];
+  [%expect {| ((uio_oe 15) (uio_out (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 0 1 2))) |}]
 ;;
 
-let%expect_test "writes are ignored during reset" =
-  let sim = start () in
-  write_word sim 0x00 0x0123;
-  write_word sim 0xAA 0x5678;
-  command sim cmd_addr 0xAA;
-  (Sim.inputs sim).rst_n := Bits.gnd;
-  command sim cmd_write_lo 0xFF;
-  command sim cmd_write_hi 0xFF;
-  (Sim.inputs sim).rst_n := Bits.vdd;
-  command sim cmd_read 0;
-  printf "%04x %04x\n" (read_word sim 0xAA) (read_word sim 0x00);
-  [%expect {| 5678 0123 |}]
-;;
-
-let%expect_test "Verilog instantiates the SRAM macro as instance sram" =
-  let verilog = Tt.Top.verilog Project.create in
-  String.split_lines verilog
-  |> List.filter ~f:(fun l -> String.is_substring l ~substring:"RM_IHPSG13")
-  |> List.iter ~f:(fun l -> print_endline (String.strip l));
-  let lines = String.split_lines verilog in
-  (match List.findi lines ~f:(fun _ l -> String.is_substring l ~substring:"RM_IHPSG13") with
-   | Some (n, _) -> print_endline (String.strip (List.nth_exn lines (n + 1)))
-   | None -> ());
-  [%expect {|
-    RM_IHPSG13_1P_256x16_c2_bm_bist
-    sram
-    |}]
+let%expect_test "Verilog keeps the SRAM macro as instance sram" =
+  let lines = String.split_lines (Tt.Top.verilog Project.create) in
+  List.iteri lines ~f:(fun n l ->
+    if String.is_substring l ~substring:"RM_IHPSG13"
+    then printf "%s %s\n" (String.strip l) (String.strip (List.nth_exn lines (n + 1))));
+  [%expect {| RM_IHPSG13_1P_256x16_c2_bm_bist sram |}]
 ;;
 
 let%expect_test "generated top module exposes exactly the TT ports" =

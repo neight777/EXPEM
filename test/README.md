@@ -39,11 +39,6 @@ make gl-test
 This copies `tt_submission/<top_module>.v` to `test/gate_level_netlist.v` and runs
 `make GATES=yes` here. In CI, the `gl_test` job of the gds workflow does the same.
 
-## How to view the waveform file
+## Waveforms
 
-Run `make waves` from the repo root, or open `tb.fst` (Icarus) / `tb.vcd` (Verilator) in
-[Surfer](https://surfer-project.org/) or GTKWave:
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
+`make waves` (from the repo root) opens `tb.fst` (Icarus) or `tb.vcd` (Verilator) in Surfer or GTKWave.
