@@ -48,5 +48,7 @@ jobs:
     permissions:
       pages: write # to deploy to Pages
       id-token: write # to verify the deployment originates from an appropriate source
+    environment: # GitHub Pages only accepts deployments from a job with this environment
+      name: github-pages
     steps:
       - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a
