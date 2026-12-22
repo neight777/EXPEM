@@ -15,7 +15,7 @@ Each folder's `top.ml` wires that folder's blocks together, and `lib/project.ml`
 | `lib/ihp/` | SRAM | 0 | IHP SRAM macro wrapper and simulation model (done) |
 | `lib/params.ml` | 2 | 0, 14 | Thread and unit counts, sizes |
 | `lib/isa/` | 19 | 1 | `spec` (source of truth), `encode`, `decode` (RTL), `model` (golden reference) |
-| `lib/hostlink/` | 8, 16 | 2 | `spi_target`, `async_fifo`, `header`, `burst`, `top` |
+| `lib/hostlink/` | 8, 16 | 2 | `header` (transfer format), `spi_target`, `burst`, `top`; `spi_host` (software SPI host for tests) |
 | `lib/config/` | 9 | 3 | `regmap` (source of truth), `registers` (RTL) |
 | `lib/barrel/` | 3 | 4-5 | `imem`, `fetch`, `decode_regs`, `execute`, `commit`, `alu`, `context`, `slot_table`, `top` |
 | `lib/crossbar/` | 7 | 6 | `pin_config`, `ddr_io`, `edge_events`, `ownership`, `top` |

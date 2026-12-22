@@ -15,37 +15,58 @@ let start () =
   sim
 ;;
 
-let%expect_test "ui_in reaches uo_out three cycles later" =
-  let sim = start () in
-  Sim.set_ui sim 0xA5;
-  let seen = ref [] in
-  for _ = 1 to 4 do
-    Sim.cycle sim;
-    seen := Sim.uo_out sim :: !seen
-  done;
-  let seen = List.rev !seen in
-  print_s [%message (seen : int list)];
-  [%expect {| (seen (0 0 165 165)) |}]
+module H = Hostlink.Header
+
+(* The host link through the TT pins: ui_in[0] SCK, ui_in[1] CS_n, ui_in[2] MOSI,
+   uo_out[0] MISO. *)
+let pins sim : Hostlink.Spi_host.pins =
+  { set =
+      (fun ~sck ~cs_n ~mosi ->
+        Sim.set_ui sim (Bool.to_int sck lor (Bool.to_int cs_n lsl 1) lor (Bool.to_int mosi lsl 2)))
+  ; miso = (fun () -> Sim.uo_out sim land 1 = 1)
+  ; cycle = (fun () -> Sim.cycle sim)
+  }
 ;;
 
-let%expect_test "uio[4] high inverts the output" =
-  let sim = start () in
-  Sim.set_ui sim 0xA5;
-  Sim.set_uio sim 0b0001_0000;
-  Sim.cycle sim ~n:3;
-  printf "%02x\n" (Sim.uo_out sim);
-  [%expect {| 5a |}]
+let transfer sim words = Hostlink.Spi_host.transfer (pins sim) words
+
+let read sim ~dest ~address ~length =
+  transfer sim (H.read ~thread:0 ~dest ~address ~length)
+  |> H.parse_read ~dest
+  |> List.map ~f:(fun (w : H.tagged) -> sprintf "%04x" w.data)
 ;;
 
-let%expect_test "uio[3:0] drive a counter, uio[7:4] are inputs" =
+let%expect_test "after reset the host link answers with the chip id" =
   let sim = start () in
-  let counts = ref [] in
-  for _ = 1 to 18 do
-    Sim.cycle sim;
-    counts := Sim.uio_out sim :: !counts
-  done;
-  print_s [%message "" ~uio_oe:(Sim.uio_oe sim : int) ~uio_out:(List.rev !counts : int list)];
-  [%expect {| ((uio_oe 15) (uio_out (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 0 1 2))) |}]
+  print_s [%sexp (read sim ~dest:Status ~address:0 ~length:2 : string list)];
+  [%expect {| (e701 0000) |}]
+;;
+
+let%expect_test "load a program into the instruction SRAM and read it back" =
+  let sim = start () in
+  let program = List.map ~f:EXPEM.Isa.Encode.to_word [ EXPEM.Isa.Spec.nop; EXPEM.Isa.Spec.nop ] @ [ 0xBEEF; 0x1234 ] in
+  ignore (transfer sim (H.write ~thread:0 ~dest:Sram ~address:0 program) : int list);
+  print_s [%sexp (read sim ~dest:Sram ~address:0 ~length:4 : string list)];
+  [%expect {| (ce00 ce00 beef 1234) |}]
+;;
+
+let%expect_test "configuration writes reach the registers (parity on uio_out[7])" =
+  let sim = start () in
+  let parity () = (Sim.uio_out sim lsr 7) land 1 in
+  let enable = Config.Regmap.Thread_regs.enable in
+  let address = Config.Regmap.address enable ~index:0 in
+  printf "after reset: parity %d, uio_oe %d\n" (parity ()) (Sim.uio_oe sim);
+  (* thread 4: enable = 1 (1 bit set) -> parity 1; then enable + 1 start bit -> 0 *)
+  ignore (transfer sim (H.write ~thread:4 ~dest:Config ~address [ 0x0001 ]) : int list);
+  printf "1 bit set: parity %d\n" (parity ());
+  ignore (transfer sim (H.write ~thread:4 ~dest:Config ~address [ 0x0003 ]) : int list);
+  printf "2 bits set: parity %d\n" (parity ());
+  [%expect
+    {|
+    after reset: parity 0, uio_oe 0
+    1 bit set: parity 1
+    2 bits set: parity 0
+    |}]
 ;;
 
 let%expect_test "Verilog keeps the SRAM macro as instance sram" =

@@ -1,0 +1,8 @@
+; Configuration register map and RTL tests (roadmap step 3).
+
+(library
+ (name expem_config_tests)
+ (libraries EXPEM core hardcaml)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane ppx_hardcaml)))

@@ -1,0 +1,9 @@
+; ISA and reference model tests (roadmap step 1). isa_gen.ml is also meant for the
+; core's constrained-random tests in step 4.
+
+(library
+ (name expem_isa_tests)
+ (libraries EXPEM core hardcaml)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane ppx_hardcaml)))

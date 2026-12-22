@@ -1,0 +1,8 @@
+; Host link tests (roadmap step 2).
+
+(library
+ (name expem_hostlink_tests)
+ (libraries EXPEM core hardcaml)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane ppx_hardcaml)))

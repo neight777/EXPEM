@@ -1,8 +1,11 @@
 ; OCaml (Cyclesim) tests: fast, run with `make test-hardcaml` or `dune test`.
 ; Expectations update with `dune promote`. Tests for each block go in the
 ; sub-folder with the same name as its lib/ folder (isa/, barrel/, ...).
-; Sub-folders are not namespaces here, so keep test file names unique.
-(include_subdirs unqualified)
+;
+; Each sub-folder is its own test library, with a dune file like isa/dune (copy it
+; and change the name). They are not pulled in with include_subdirs: under it,
+; ppx_expect records the wrong path for files in sub-folders, so failing tests cannot
+; write their corrections and `dune promote` does nothing.
 
 (library
  (name expem_hardcaml_tests)

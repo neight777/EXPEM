@@ -105,8 +105,10 @@ check-verilog: ## Fail if the Verilog in src/ is stale (used by CI)
 	$(DUNE) exec --no-build -- bin/generate.exe -check -o $(GENERATED)
 
 .PHONY: lint
+# -Wno-COMBDLY: Hardcaml prints every multi-way mux as a case statement with '<=' in
+# always @*. Each branch makes 1 assignment, so it behaves exactly like '='.
 lint: verilog ## Lint the generated Verilog with Verilator (as LibreLane does)
-	verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL \
+	verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-COMBDLY \
 	  -Isrc --top-module $(TOP) $(SOURCES)
 
 .PHONY: fmt

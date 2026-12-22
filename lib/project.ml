@@ -38,38 +38,76 @@
     Working with buses: [s.:(3)] is bit 3, [s.:[7, 4]] is bits 7 down to 4,
     [a @: b] concatenates (a in the high bits), [of_int ~width:8 0x0F] is a constant.
 
-    {2 This example}
+    {2 What is here now (roadmap steps 0-3)}
 
-    A placeholder that exercises every pin; replace it with your design.
-    - [uo_out] = [ui_in], or [ui_in] inverted while [uio[4]] is high
-      (two-cycle latency from the input synchronisers).
-    - [uio[3:0]] are outputs: a free-running 4-bit counter, cleared by reset.
-    - [uio[7:4]] are inputs; only [uio[4]] is used.
-    - A placeholder IHP SRAM (instance "sram", see src/config.json) is kept in the
-      design; it does nothing visible. Replace it when you use the SRAM for real. *)
+    - Host link (step 2) on ui_in[0] = SCK, ui_in[1] = CS_n, ui_in[2] = MOSI and
+      uo_out[0] = MISO (lib/hostlink/header.ml defines the transfer format).
+    - Configuration registers (step 3), written by the host link.
+    - Instruction SRAM (IHP 256x16 macro, instance "sram"), written and read back by
+      the host link. The core (step 4) will share it.
+    - uio_out[7] = parity of all configuration registers, with uio_oe[7] = 0, so it
+      never reaches the pin. Nothing reads the configuration until steps 4-7, and
+      Hardcaml drops logic that reaches no output; this keeps the registers in the
+      netlist so the GDS flow measures them, and lets the pin tests see config writes.
+      Remove it once the core and I/O units use the registers. *)
 
 open! Core
 open Hardcaml
 open Signal
 
-let create (_scope : Scope.t) (i : _ Tt.Pins.I.t) : _ Tt.Pins.O.t =
+let create (scope : Scope.t) (i : _ Tt.Pins.I.t) : _ Tt.Pins.O.t =
   (* One register spec for the whole design: clocked by clk, synchronously cleared
      while rst_n is low. *)
-  let spec = Reg_spec.create ~clock:i.clk ~clear:~:(i.rst_n) () in
-  (* External inputs: synchronise before use. *)
-  let ui = Tt.Io.synchronize spec i.ui_in in
-  let uio_in = Tt.Io.synchronize spec i.uio_in in
-  let invert = uio_in.:(4) in
-  (* Dedicated outputs, registered so they change cleanly on a clock edge. *)
-  let uo_out = reg spec (mux2 invert ~:ui ui) in
-  (* Bidirectional pins: uio[3:0] driven by a counter, uio[7:4] left as inputs. *)
-  let counter = reg_fb spec ~width:4 ~f:(fun c -> c +:. 1) in
-  (* Placeholder SRAM: keeps the macro that src/config.json places (instance "sram")
-     in the design. Its always-0 result goes to uio_out[7], which is never driven
-     because uio_oe[7] = 0, so it changes nothing on the pins. *)
-  let sram_keepalive = Ihp.Sram.Sram_256x16.placeholder ~instance:"sram" spec in
-  { uo_out
-  ; uio_out = sram_keepalive @: zero 3 @: counter
-  ; uio_oe = Tt.Io.oe_of_bits [ 0; 1; 2; 3 ]
+  let clear = ~:(i.rst_n) in
+  let spec = Reg_spec.create ~clock:i.clk ~clear () in
+  let imem_rdata = wire 16 in
+  let host =
+    Hostlink.Top.create
+      scope
+      { clock = i.clk
+      ; clear
+      ; sck = i.ui_in.:(0)
+      ; cs_n = i.ui_in.:(1)
+      ; mosi = i.ui_in.:(2)
+      ; rx_available = zero 10 (* FIFOs: roadmap steps 7 and 9 *)
+      ; rx_data = zero 16
+      ; rx_tag = zero 2
+      ; tx_full = gnd
+      ; imem_rdata
+      ; status_extra = zero 16
+      }
+  in
+  let b = host.burst in
+  let imem =
+    Ihp.Sram.Sram_256x16.create
+      ~instance:"sram"
+      { clock = i.clk
+      ; men = b.imem_men
+      ; wen = b.imem_wen
+      ; ren = b.imem_ren
+      ; addr = b.imem_addr
+      ; din = b.imem_din
+      ; bm = ones 16
+      }
+  in
+  imem_rdata <== imem.dout;
+  let config =
+    Config.Registers.create
+      spec
+      { enable = b.cfg_enable
+      ; thread = b.cfg_thread
+      ; address = b.cfg_address
+      ; data = b.cfg_data
+      }
+  in
+  let config_parity =
+    Hashtbl.to_alist config.words
+    |> List.sort ~compare:(fun (a, _) (b, _) -> Poly.compare a b)
+    |> List.concat_map ~f:(fun (_, word) -> bits_lsb word)
+    |> reduce ~f:( ^: )
+  in
+  { uo_out = zero 7 @: host.miso
+  ; uio_out = config_parity @: zero 7
+  ; uio_oe = zero 8
   }
 ;;
