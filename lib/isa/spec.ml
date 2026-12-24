@@ -27,6 +27,7 @@ type byte_sel = Low_byte | High_byte [@@deriving sexp, compare, equal, enumerate
 (* Copy: rx := ry (flags unchanged). It gives the register-to-register move that MOV
    lacks (MOV moves between a register and a port), so it also serves for
    rX = rY op rZ (copy, then op) and for nop (copy r0, r0). *)
+(* Shl/Shr: rx := rx shifted by the low 4 bits of ry (0-15). *)
 type alu_fn = Add | Sub | And | Or | Xor | Shl | Shr | Copy
 [@@deriving sexp, compare, equal, enumerate]
 

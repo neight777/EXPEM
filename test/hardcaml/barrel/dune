@@ -1,0 +1,8 @@
+; Barrel core tests (roadmap step 4).
+
+(library
+ (name expem_barrel_tests)
+ (libraries EXPEM core hardcaml)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane ppx_hardcaml)))
